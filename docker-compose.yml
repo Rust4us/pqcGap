@@ -1,0 +1,116 @@
+version: "3.9"
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  PQC Single-Session Transcript-Divergence Lab
+#
+#  Topology (single TCP stream — no TLS termination at proxy):
+#
+#    CLIENT (172.28.0.10)
+#        │  openssl s_client, groups: X25519MLKEM768:X25519:P-256
+#        │  → sends ClientHello with PQC group
+#        ▼
+#    RELAY (172.28.0.99)          ← pqc_single_session_proxy.py
+#        │  rewrites ClientHello IN THE SAME TCP STREAM
+#        │  strips X25519MLKEM768 before forwarding
+#        │  does NOT terminate TLS — no certificate needed
+#        ▼
+#    SERVER (172.28.0.20)
+#        │  receives modified ClientHello {X25519, P-256}
+#        │  selects X25519 (classical)
+#        │  computes Finished over MODIFIED transcript
+#        ▼
+#    CLIENT receives Finished
+#        │  verifies against ORIGINAL transcript
+#        └→ MISMATCH → decrypt_error alert (fatal) → connection aborted
+#
+#  Key difference from the two-session lab:
+#  ─────────────────────────────────────────
+#  In this lab the proxy does NOT hold a certificate. It cannot impersonate
+#  the server at the TLS layer. The rewrite happens at the TCP/record layer
+#  before the cryptographic context exists — but the Finished MAC catches it.
+#
+#  This demonstrates that RFC 8446's Finished mechanism DOES protect against
+#  naive in-path tampering, BUT requires the attacker to hold a trusted cert
+#  if they want to mount a SILENT downgrade (the two-session model).
+# ─────────────────────────────────────────────────────────────────────────────
+
+networks:
+  pqc-single:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+
+volumes:
+  artifacts:
+
+services:
+
+  # ── SERVER ────────────────────────────────────────────────────────────────
+  server:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: pqc-server
+    hostname: pqc-server
+    networks:
+      pqc-single:
+        ipv4_address: 172.28.0.20
+    volumes:
+      - artifacts:/artifacts
+    environment:
+      - LISTEN_PORT=4433
+    expose:
+      - "4433"
+    healthcheck:
+      test: ["CMD", "pgrep", "-f", "openssl s_server"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # ── SINGLE-SESSION RELAY ──────────────────────────────────────────────────
+  relay:
+    build:
+      context: ./mitm
+      dockerfile: Dockerfile
+    container_name: pqc-relay
+    hostname: pqc-relay
+    networks:
+      pqc-single:
+        ipv4_address: 172.28.0.99
+    volumes:
+      - artifacts:/artifacts
+    environment:
+      - LISTEN_PORT=4433
+      - TARGET_HOST=172.28.0.20
+      - TARGET_PORT=4433
+      - STRIP_GROUPS=X25519MLKEM768,X25519Kyber768Draft00
+      - CAPTURE=true
+    expose:
+      - "4433"
+    cap_add:
+      - NET_ADMIN          # required for tshark
+    depends_on:
+      server:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ── CLIENT ────────────────────────────────────────────────────────────────
+  client:
+    build:
+      context: ./client
+      dockerfile: Dockerfile
+    container_name: pqc-client
+    hostname: pqc-client
+    networks:
+      pqc-single:
+        ipv4_address: 172.28.0.10
+    volumes:
+      - artifacts:/artifacts
+    environment:
+      - SERVER_HOST=172.28.0.99    # points to relay
+      - SERVER_PORT=4433
+      - GROUPS=X25519MLKEM768:X25519:P-256
+    depends_on:
+      - relay
+    restart: "no"

@@ -1,0 +1,35 @@
+# /etc/oqssa/openssl.cnf — SERVER
+# OpenSSL config with oqs-provider enabled and PQC groups configured.
+
+HOME = /etc/oqssa
+RANDFILE = $ENV::HOME/.rnd
+
+[openssl_init]
+providers = provider_sect
+
+[provider_sect]
+default = default_sect
+oqsprovider = oqs_sect
+
+[default_sect]
+activate = 1
+
+[oqs_sect]
+# Path is resolved at runtime via $INSTALL_PREFIX env var.
+# The entrypoint rewrites this line before launching s_server.
+module = /opt/oqssa/lib/ossl-modules/oqsprovider.so
+activate = 1
+
+[req]
+distinguished_name = req_distinguished_name
+x509_extensions    = v3_ca
+prompt             = no
+
+[req_distinguished_name]
+CN = pqclab.local
+
+[v3_ca]
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid:always,issuer
+basicConstraints = critical, CA:true
+keyUsage = critical, digitalSignature, cRLSign, keyCertSign

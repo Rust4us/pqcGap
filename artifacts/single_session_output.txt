@@ -1,0 +1,13 @@
+=== Single-Session Transcript-Divergence Test ===
+Server Host   : 172.28.0.99:4433
+Client Groups : X25519MLKEM768:X25519:P-256
+Server KEM    : NONE, 0 bits
+Verify Code   : unknown
+Alert Present : NO
+Transcript Err: YES
+Exit Code     : 1
+
+=== Raw openssl output ===
+Connecting to 172.28.0.99
+C06FCD92FFFF0000:error:0A000119:SSL routines:tls_get_more_records:decryption failed or bad record mac:ssl/record/methods/tls_common.c:866:
+C06FCD92FFFF0000:error:0A000139:SSL routines::record layer failure:ssl/record/rec_layer_s3.c:687:
